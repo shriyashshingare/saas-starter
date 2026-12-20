@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace</title>
+<style>
+:root{--b:#e4e7ec;--t:#101828;--m:#667085;--p:#4f46e5}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#f9fafb;color:var(--t)}
+.wrap{max-width:880px;margin:40px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--b);border-radius:12px;padding:20px;margin-bottom:16px}
+h1{font-size:22px}h2{font-size:15px;margin:0 0 12px}label{display:block;font-size:13px;color:var(--m);margin:8px 0 4px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--b);border-radius:8px;font-size:14px}
+button{margin-top:12px;background:var(--p);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid var(--b);text-align:left}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}.muted{color:var(--m);font-size:13px}
+code{background:#f2f4f7;padding:2px 6px;border-radius:6px}.hide{display:none}
+.meter{height:8px;background:#eef;border-radius:99px;overflow:hidden}.meter>div{height:100%;background:var(--p)}
+</style></head><body><div class="wrap">
+<h1>Workspace</h1>
+<div id="auth" class="row">
+  <form class="card" id="signup"><h2>Create account</h2>
+    <label>Name</label><input name="name" required><label>Work email</label><input name="email" type="email" required>
+    <label>Password (10+ chars)</label><input name="password" type="password" minlength="10" required>
+    <label>Organisation</label><input name="org_name" required><button>Sign up</button></form>
+  <form class="card" id="login"><h2>Sign in</h2>
+    <label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" required>
+    <button>Sign in</button><p class="muted" id="err"></p></form>
+</div>
+<div id="app" class="hide">
+  <div class="card"><h2 id="orgname"></h2><p class="muted" id="plan"></p>
+    <div class="meter"><div id="bar" style="width:0"></div></div><p class="muted" id="usage"></p></div>
+  <div class="row">
+    <div class="card"><h2>Members</h2><table id="members"></table>
+      <form id="invite"><label>Invite by email</label><input name="email" type="email" required>
+      <select name="role"><option>member</option><option>admin</option></select><button>Send invite</button></form></div>
+    <div class="card"><h2>API keys</h2><table id="keys"></table>
+      <form id="newkey"><label>Key name</label><input name="name" required><button>Create key</button></form>
+      <p class="muted" id="keyout"></p></div>
+  </div>
+</div></div>
+<script>
+let token=sessionStorage.getItem('t'),org=null;
+const $=id=>document.getElementById(id);
+async function api(path,opt={}){const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});
+ if(!r.ok)throw new Error((await r.json()).detail||r.status);return r.status===204?null:r.json()}
+const form=f=>Object.fromEntries(new FormData(f));
+function cell(tr,txt){const td=document.createElement('td');td.textContent=txt;tr.appendChild(td)}
+async function load(){const me=await api('/me');org=me.orgs[0];$('auth').classList.add('hide');$('app').classList.remove('hide');
+ $('orgname').textContent=org.name;$('plan').textContent=`Plan: ${org.plan} · your role: ${org.role}`;
+ const u=await api(`/orgs/${org.id}/usage`);$('usage').textContent=`${u.calls} / ${u.limit} API calls this month`;$('bar').style.width=Math.min(100,100*u.calls/u.limit)+'%';
+ const m=await api(`/orgs/${org.id}/members`),mt=$('members');mt.innerHTML='';for(const x of m){const tr=document.createElement('tr');cell(tr,x.email);cell(tr,x.role);mt.appendChild(tr)}
+ const kt=$('keys');kt.innerHTML='';try{for(const k of await api(`/orgs/${org.id}/api-keys`)){const tr=document.createElement('tr');cell(tr,k.name);cell(tr,k.prefix+'…');cell(tr,k.revoked?'revoked':'active');kt.appendChild(tr)}}catch{}}
+async function auth(path,body){try{token=(await api(path,{method:'POST',body:JSON.stringify(body)})).token;sessionStorage.setItem('t',token);load()}catch(e){$('err').textContent=e.message}}
+$('signup').onsubmit=e=>{e.preventDefault();auth('/auth/signup',form(e.target))};
+$('login').onsubmit=e=>{e.preventDefault();auth('/auth/login',form(e.target))};
+$('invite').onsubmit=async e=>{e.preventDefault();try{await api(`/orgs/${org.id}/invitations`,{method:'POST',body:JSON.stringify(form(e.target))});e.target.reset();alert('Invitation created')}catch(x){alert(x.message)}};
+$('newkey').onsubmit=async e=>{e.preventDefault();try{const k=await api(`/orgs/${org.id}/api-keys`,{method:'POST',body:JSON.stringify(form(e.target))});
+ $('keyout').textContent='Copy now, shown once: '+k.key;e.target.reset();load()}catch(x){alert(x.message)}};
+if(token)load().catch(()=>sessionStorage.removeItem('t'));
+</script></body></html>
